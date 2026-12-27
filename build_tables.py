@@ -9,15 +9,14 @@ tile costs 0), then stores, in lexicographic rank order of
 Manhattan distance divided by two.  The correction is always a
 nonnegative even number, so the halved value fits in a byte.
 
-Sections A0..A2 and B0..B2 hold those correction tables; PREF and
-MASK4 hold the rank helpers main.py uses (rank contribution and
-position bitmask of the first four positions of a packed group).
-Every section is LZMA-compressed and base64-encoded text.
+Sections A0..A2 and B0..B2 hold those correction tables, each
+LZMA-compressed and base64-encoded as text wrapped at 2048
+characters a line.  The rank helpers main.py indexes them with are
+rebuilt arithmetically at start-up, so they are not stored.
 
 Usage: python3 build_tables.py [output-path]
 """
 
-import array
 import base64
 import itertools
 import lzma
@@ -106,42 +105,12 @@ def correction_bytes(tiles, dist):
     return bytes(out)
 
 
-def rank_helpers():
-    """PREF/MASK4 for the first four positions of a packed group.
-
-    Rank weights for positions 0..5 of a partial permutation of six
-    distinct cells out of 16 are 360360, 24024, 1716, 132, 11, 1.
-    """
-    pref = array.array("i", [0]) * 65536
-    mask4 = array.array("H", [0]) * 65536
-    for p0 in range(16):
-        rank0 = p0 * 360360
-        used0 = 1 << p0
-        for p1 in range(16):
-            rank1 = rank0 + (p1 - (used0 & ((1 << p1) - 1)).bit_count()) * 24024
-            used1 = used0 | (1 << p1)
-            for p2 in range(16):
-                rank2 = (rank1
-                         + (p2 - (used1 & ((1 << p2) - 1)).bit_count()) * 1716)
-                used2 = used1 | (1 << p2)
-                base = p0 | (p1 << 4) | (p2 << 8)
-                for p3 in range(16):
-                    index = base | (p3 << 12)
-                    pref[index] = (rank2 + (p3 - (used2 & ((1 << p3) - 1))
-                                            .bit_count()) * 132)
-                    mask4[index] = used2 | (1 << p3)
-    if sys.byteorder == "big":
-        pref.byteswap()
-        mask4.byteswap()
-    return pref.tobytes(), mask4.tobytes()
-
-
 def section(name, raw):
     encoded = base64.b64encode(
         lzma.compress(raw, preset=9 | lzma.PRESET_EXTREME)).decode("ascii")
     lines = [f"[{name}]"]
-    lines.extend(encoded[i:i + 100]
-                 for i in range(0, len(encoded), 100))
+    lines.extend(encoded[i:i + 2048]
+                 for i in range(0, len(encoded), 2048))
     return "\n".join(lines) + "\n"
 
 
@@ -157,9 +126,6 @@ def main():
             parts.append(section(name, corr))
             print(name, tiles, "max correction", max(corr),
                   f"{time.time() - start:.1f}s", flush=True)
-    pref_raw, mask_raw = rank_helpers()
-    parts.append(section("PREF", pref_raw))
-    parts.append(section("MASK4", mask_raw))
     with open(out_path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("".join(parts))
     print("wrote", out_path)

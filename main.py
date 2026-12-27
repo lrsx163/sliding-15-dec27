@@ -19,8 +19,12 @@ that moved.  The three group values therefore sum to an admissible
 The stored table value is the correction over the group's Manhattan
 distance, halved: value = manhattan + 2 * correction.  Corrections
 are small (0..5), which makes the tables compress well; they are kept
-as LZMA-compressed, base64-encoded text in table.txt and unpacked
-once per run.  build_tables.py regenerates them from scratch.
+as LZMA-compressed, base64-encoded text in table.txt (wrapped at
+2048 characters a line, the usual unwrapped-data style for a file
+this size) and unpacked once per run.  The rank helpers used to
+index the tables are small enough to rebuild arithmetically at
+start-up, so they are not stored.  build_tables.py regenerates
+table.txt from scratch.
 
 Partitions used (tile numbers):
   A: [1,2,5,6,9]  [3,4,7,8,12]  [10,11,13,14,15]
@@ -42,7 +46,6 @@ import array
 import base64
 import lzma
 import os
-import sys
 
 # Neighbour cells of each of the 16 cells.
 NEIGH = []
@@ -96,14 +99,55 @@ for _blank in range(16):
     DELTA.append(_row)
 
 
+def rank_helpers():
+    """Rank contribution and position bitmask of a packed prefix.
+
+    A group's five tile positions plus the blank form a partial
+    permutation of six distinct cells out of 16, ranked
+    lexicographically with weights 360360, 24024, 1716, 132, 11, 1
+    (16P6 = 5,765,760 ranks).  pref[prefix] is the contribution of
+    the first four positions (packed as nibbles) and mask4[prefix]
+    is the bitmask of those four cells, so the last two positions
+    only need a popcount each at lookup time.  Rebuilding both
+    arrays arithmetically costs about 15 ms and keeps 112 KB of
+    derived data out of table.txt; entries whose four nibbles are
+    not distinct are never looked up and stay zero.
+    """
+    pref = array.array("i", [0]) * 65536
+    mask4 = array.array("H", [0]) * 65536
+    for p0 in range(16):
+        rank0 = p0 * 360360
+        used0 = 1 << p0
+        for p1 in range(16):
+            if p1 == p0:
+                continue
+            skipped1 = (used0 & ((1 << p1) - 1)).bit_count()
+            rank1 = rank0 + (p1 - skipped1) * 24024
+            used1 = used0 | (1 << p1)
+            for p2 in range(16):
+                if (used1 >> p2) & 1:
+                    continue
+                skipped2 = (used1 & ((1 << p2) - 1)).bit_count()
+                rank2 = rank1 + (p2 - skipped2) * 1716
+                used2 = used1 | (1 << p2)
+                base = p0 | (p1 << 4) | (p2 << 8)
+                for p3 in range(16):
+                    if (used2 >> p3) & 1:
+                        continue
+                    skipped3 = (used2 & ((1 << p3) - 1)).bit_count()
+                    index = base | (p3 << 12)
+                    pref[index] = rank2 + (p3 - skipped3) * 132
+                    mask4[index] = used2 | (1 << p3)
+    return pref, mask4
+
+
 def load_tables():
-    """Unpack table.txt: six correction tables plus rank helpers.
+    """Unpack table.txt: the six correction tables.
 
     Returns (corr_a, corr_b, pref, mask4) where corr_a/corr_b are
     tuples of three bytes objects indexed by the rank of the group's
-    five tile positions followed by the blank, pref[prefix] is the
-    rank contribution of the first four positions, and mask4[prefix]
-    is the bitmask of those four positions.
+    five tile positions followed by the blank, and pref/mask4 are
+    the rank helpers rebuilt by rank_helpers().
     """
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "table.txt")
@@ -130,13 +174,7 @@ def load_tables():
 
     corr_a = (unpack("A0"), unpack("A1"), unpack("A2"))
     corr_b = (unpack("B0"), unpack("B1"), unpack("B2"))
-    pref = array.array("i")
-    pref.frombytes(unpack("PREF"))
-    mask4 = array.array("H")
-    mask4.frombytes(unpack("MASK4"))
-    if sys.byteorder == "big":
-        pref.byteswap()
-        mask4.byteswap()
+    pref, mask4 = rank_helpers()
     return corr_a, corr_b, pref, mask4
 
 

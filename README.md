@@ -30,9 +30,11 @@ admissible, consistent lower bound. What is stored per group is the
 correction over the group's Manhattan distance, halved
 (`value = manhattan + 2 * correction`, correction in 0..5), in rank
 order of the six positions; the tables are LZMA-compressed base64
-text in `table.txt`, unpacked once per run. `build_tables.py`
+text in `table.txt` (wrapped at 2048 characters a line), unpacked
+once per run. The rank helpers used to index them are rebuilt
+arithmetically at start-up rather than stored. `build_tables.py`
 regenerates `table.txt` from scratch. The whole repository, tables
-included, is about 0.98 MB, inside the 1 MiB limit.
+included, is about 0.86 MB, inside the 1 MiB limit.
 
 Manhattan distance alone leaves a gap of about 13 moves on the
 practice boards; one partition cuts it to about 8.6 and the dual
