@@ -206,7 +206,11 @@ class Solver:
         h = manh + 2 * (corr_sum_a if corr_sum_a > corr_sum_b
                         else corr_sum_b)
 
-        # Buckets by f; each bucket maps g -> stack of nodes, so the
+        # Buckets by f (160 is safely above any f A* can generate
+        # here: expanded nodes have f at most the optimum, at most
+        # 80 for this puzzle, and a child's f exceeds its parent's
+        # by at most 2 because the heuristic is consistent).  Each
+        # bucket maps g -> stack of nodes, so the
         # deepest node of the smallest f is expanded next.  A node is
         # (code, blank, manh, corr_sum_a, corr_sum_b, ca_all, pa_all,
         #  cb_all, pb_all) with per-group corrections packed 3 bits
